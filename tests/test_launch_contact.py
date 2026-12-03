@@ -55,6 +55,7 @@ class ContactLaunchTests(unittest.TestCase):
         # CRM, WhatsApp and QA-cleanup startup integrations so the test neither
         # imports the production app nor ever connects to a customer database.
         stub_modules = {
+            "munda_climate": types.SimpleNamespace(register_climate_context=lambda _: None),
             "crm_quality": types.SimpleNamespace(install_crm_improvements=lambda _: None),
             "crm_paid_truth": types.SimpleNamespace(install_paid_crm_truth=lambda _: None),
             "scholarship_eligibility_backend": types.SimpleNamespace(install_eligibility_work_queue=lambda _: None),
