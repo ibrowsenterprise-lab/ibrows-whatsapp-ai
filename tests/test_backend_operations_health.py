@@ -122,7 +122,7 @@ class ReadOnlyHealthTests(unittest.TestCase):
         self.assertFalse(classify_reminder_health(now-timedelta(hours=2),True,False,now)["attention"])
 
     def test_priority_panel_surfaces_paid_waiting_and_paused_handoffs(self):
-        cur=FakeCursor(METRICS,[CLIENT_ROW],reminder=(DAY,True,False),paused_handoffs=2)
+        cur=FakeCursor(METRICS,[CLIENT_ROW],reminder=(datetime.now(UTC),True,False),paused_handoffs=2)
         result=read_health(lambda:FakeConn(cur))
         self.assertEqual(result["pending_paid"],1)
         self.assertEqual(result["paused_handoffs"],2)

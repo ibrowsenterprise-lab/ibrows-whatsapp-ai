@@ -1,0 +1,23 @@
+name: Munda Watch climate freshness
+on:
+  pull_request:
+    paths:
+      - 'munda_*.py'
+      - 'whatsapp_menu_patch.py'
+      - 'gunicorn.conf.py'
+      - 'tests/test_munda_climate.py'
+      - '.github/workflows/munda-climate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  climate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Flask pytest
+      - run: python -m py_compile app.py munda_climate.py munda_watch.py munda_weather.py whatsapp_menu_patch.py
+      - run: python -m pytest -q tests/test_munda_climate.py

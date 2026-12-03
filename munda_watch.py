@@ -166,6 +166,11 @@ def field_payload(action, form):
 
 PAGE_STYLES = """
 <style>
+  .munda-climate { max-width:760px; padding:16px; }
+  .munda-climate h2 { font-size:20px; margin:0; }
+  .munda-climate details { border-top:1px solid var(--line); padding:10px 0; }
+  .munda-climate summary { cursor:pointer; min-height:44px; display:list-item; align-content:center; font-weight:700; }
+  .munda-climate p { margin:8px 0; }
   .munda-heading h1 { margin-bottom:8px; }
   .munda-heading .back-link { margin-bottom:16px; }
   .munda-heading h2 { font-size:clamp(18px, 3vw, 23px); line-height:1.3; margin:0 0 8px; }
@@ -317,10 +322,11 @@ PAGE = START.replace("</head>", PAGE_STYLES + "</head>") + """
       <p class="small-note">Chitumbuka, Chisena, Chiyao and Chilomwe are bilingual previews.</p>
     </section>
     <section class="munda-season" aria-labelledby="munda-seasonal">
-      <h4 id="munda-seasonal">Seasonal rainfall outlook</h4>
+      <h4 id="munda-seasonal">District seasonal outlook · September edition</h4>
       {% if area.outlook %}
         <p class="small-note">Issued {{ area.outlook.issued_on.strftime('%d %B %Y') }}</p>
         <p>{{ area.outlook.summary }}</p>
+        <p class="small-note">This is the saved September district summary. Check the DCCMS source for revisions and compare with the regional climate briefing on this page.</p>
         <p>This outlook describes district rainfall for the 2026–2027 season. For {{ area.crop|lower }} planting decisions, check the latest short-term bulletin and speak with your local agricultural extension officer.</p>
         <p><a href="{{ area.outlook.source_url }}">Read the DCCMS {{ area.district }} district outlook</a></p>
       {% else %}
@@ -346,6 +352,23 @@ PAGE = START.replace("</head>", PAGE_STYLES + "</head>") + """
 {% endif %}
 {% if not action %}
   <p class="munda-home-languages"><a{% if home_chichewa %} lang="ny"{% endif %} href="https://wa.me/""" + ACTIVE_PUBLIC_WHATSAPP + """?text=MUNDA%20LANGUAGES">{{ 'Zinenero za ulosi wa nyengo pa WhatsApp' if home_chichewa else 'Forecast languages on WhatsApp' }}</a></p>
+{% endif %}
+{% if not action or action == 'check' %}
+<section class="panel munda-climate" aria-labelledby="climate-heading">
+  <h2 id="climate-heading">{{ 'Zosintha pa nyengo' if home_chichewa else 'Climate updates' }}</h2>
+  <p class="small-note">{{ 'Zambiri zili m’Chingelezi. IBROWS yaona magwero awa; zosintha sizinayambe kubwera zokha.' if home_chichewa else 'Briefings checked by IBROWS. Updates are not yet automatic.' }}</p>
+  {% for briefing in climate_briefings %}
+  <details lang="en">
+    <summary>{{ briefing.title }} · {{ briefing.status }}</summary>
+    <p>{{ briefing.display_summary }}</p>
+    <p class="small-note">{{ briefing.scope }}</p>
+    <p class="small-note">Issued {{ briefing.issued_on.strftime('%d %b %Y') }} · Checked {{ briefing.reviewed_on.strftime('%d %b %Y') }} · Review due {{ briefing.review_due.strftime('%d %b %Y') }}.<br>Forecast period: {{ briefing.valid_from.strftime('%d %b %Y') }}–{{ briefing.valid_until.strftime('%d %b %Y') }}.</p>
+    <a href="{{ briefing.source_url }}">Read {{ briefing.source_name }} source</a>
+  </details>
+  {% endfor %}
+  <p lang="en"><strong>Official weather warnings</strong><br>Live warning information is not connected. Check DCCMS; this is not an all-clear.</p>
+  <a href="{{ official_warnings_url }}">Check official DCCMS warnings</a>
+</section>
 {% endif %}
 {% if home_chichewa %}
   <p lang="ny">Mauthenga a chenjezo la nyengo sanayambe kutumizidwa. Onani maulosi ovomerezeka a DCCMS pa tsamba la nyengo la boma lanu.</p>

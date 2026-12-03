@@ -5,6 +5,7 @@ handoff/CRM logic stays responsible for requests for a human.
 """
 
 from datetime import date
+from munda_climate import climate_reply
 from urllib.parse import urlencode
 
 from munda_watch import DCCMS_DISTRICT_OUTLOOKS, DISTRICTS, PATH as MUNDA_PATH, district_outlook
@@ -19,6 +20,7 @@ Reply with a number.
 4. Report a field problem
 5. Forecast languages
 6. My Field
+7. Climate updates and warning links
 
 0. Talk to Jones
 Type MENU for all IBROWS services."""
@@ -87,11 +89,12 @@ def _seasonal_outlook_reply(district, base_url):
     outlook = district_outlook(district, date.today())
     if outlook:
         issued = outlook["issued_on"].strftime("%d %B %Y")
-        body = f"Issued by DCCMS on {issued}.\n\n{outlook['summary']}\n\nOfficial district bulletin:\n{outlook['source_url']}"
+        body = f"Saved September edition. Issued by DCCMS on {issued}.\n\n{outlook['summary']}\n\nOfficial district bulletin:\n{outlook['source_url']}"
     else:
         body = f"No current seasonal outlook is available here.\n\nOfficial DCCMS seasonal bulletins:\n{DCCMS_DISTRICT_OUTLOOKS}"
     return (
         f"*{district} · Seasonal rainfall outlook*\n\n{body}\n\n"
+        "For the reviewed regional climate briefing and warning links, send *MUNDA WATCH*, then *7*.\n\n"
         f"Daily weather and field services:\n{base_url}{MUNDA_PATH}\n\n"
         "Send *MUNDA WATCH* to choose another service."
     )
@@ -116,7 +119,9 @@ def _munda_numbered_reply(core, customer_number, text):
             return whatsapp_weather_reply("MUNDA LANGUAGES", base_url)
         if number == 6:
             return MY_FIELD_PROMPT
-        return "Choose a number from 1 to 6, or send 0 to talk to Jones."
+        if number == 7:
+            return climate_reply()
+        return "Choose a number from 1 to 7, or send 0 to talk to Jones."
     if state in MUNDA_DISTRICT_STEPS:
         if 1 <= number <= len(DISTRICTS):
             district = DISTRICTS[number - 1]
