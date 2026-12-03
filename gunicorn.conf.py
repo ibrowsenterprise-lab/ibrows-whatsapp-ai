@@ -9,6 +9,7 @@ from public_ai_shortcut import register_public_ai_shortcut
 from crm_quality import install_crm_improvements
 from crm_paid_truth import install_paid_crm_truth
 from scholarship_eligibility_backend import install_eligibility_work_queue
+from munda_climate import register_climate_context
 from whatsapp_menu_patch import install_whatsapp_menu_fix
 from automatic_verified_receipts import install_auto_receipts
 from backend_operations_health import install_backend_operations
@@ -22,6 +23,7 @@ MITGO_META_TAG = '<meta name="mitgo-verification" content="0f143843-cefa-4d05-91
 def post_worker_init(worker):
     """Preserve MetaTag verification and connect public WhatsApp to the AI."""
     flask_app = worker.wsgi
+    register_climate_context(flask_app)
     register_public_ai_shortcut(flask_app)
     install_crm_improvements(flask_app)
     install_eligibility_work_queue(flask_app)

@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 SOURCE_URL = "https://api.met.no/weatherapi/locationforecast/2.0/documentation"
 LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/"
 DCCMS_DAILY_URL = "https://www.metmalawi.gov.mw/products/daily-forecast/"
-DCCMS_WARNINGS_URL = "https://www.metmalawi.gov.mw/"
+DCCMS_WARNINGS_URL = "https://www.metmalawi.gov.mw/weather-warnings/"
 API_URL = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
 CAT = timezone(timedelta(hours=2), "CAT")
 UTC = timezone.utc
