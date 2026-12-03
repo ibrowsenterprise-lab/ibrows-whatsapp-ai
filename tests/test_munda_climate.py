@@ -53,6 +53,11 @@ def test_home_and_results_render_sources_and_warning_unknown(language, monkeypat
     app = Flask(__name__)
     app.add_url_rule(watch.PATH, endpoint="munda_watch_page", view_func=lambda: "")
     monkeypatch.setattr(watch, "daily_forecast", lambda district: None)
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 3)
+    monkeypatch.setattr(watch, "date", FixedDate)
     with app.test_request_context('/?lang=' + language):
         common = dict(actions=watch.ACTIONS, districts=watch.DISTRICTS, crops=watch.CROPS,
                       water_sources=watch.WATER_SOURCES, values={},

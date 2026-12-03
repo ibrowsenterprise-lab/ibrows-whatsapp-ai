@@ -326,7 +326,7 @@ PAGE = START.replace("</head>", PAGE_STYLES + "</head>") + """
       {% if area.outlook %}
         <p class="small-note">Issued {{ area.outlook.issued_on.strftime('%d %B %Y') }}</p>
         <p>{{ area.outlook.summary }}</p>
-        <p class="small-note">This is the saved September district summary. Check the DCCMS source for revisions and compare with the regional briefing above.</p>
+        <p class="small-note">This is the saved September district summary. Check the DCCMS source for revisions and compare with the regional climate briefing on this page.</p>
         <p>This outlook describes district rainfall for the 2026–2027 season. For {{ area.crop|lower }} planting decisions, check the latest short-term bulletin and speak with your local agricultural extension officer.</p>
         <p><a href="{{ area.outlook.source_url }}">Read the DCCMS {{ area.district }} district outlook</a></p>
       {% else %}
