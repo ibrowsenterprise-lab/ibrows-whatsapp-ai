@@ -11,17 +11,21 @@ def test_publication_and_validity_boundaries():
     assert climate.climate_context(date(2026, 8, 31))["climate_briefings"] == []
     before = climate.climate_context(date(2026, 12, 2))["climate_briefings"]
     assert before == []  # Neither review had happened yet.
-    current = climate.climate_context(date(2026, 12, 3))["climate_briefings"]
+    before_noaa = climate.climate_context(date(2026, 12, 9))["climate_briefings"]
+    assert [b["source_name"] for b in before_noaa] == ["DCCMS"]
+    current = climate.climate_context(date(2026, 12, 10))["climate_briefings"]
+    assert [b["source_name"] for b in current] == ["NOAA Climate Prediction Center", "DCCMS"]
     assert len(current) == 2
     assert all(b["display_summary"] == b["summary"] for b in current)
 
 
 def test_review_deadline_hides_old_advice_without_losing_source():
-    briefing = climate.climate_context(date(2026, 12, 10))["climate_briefings"][0]
+    assert not climate.climate_context(date(2027, 1, 13))["climate_briefings"][0]["review_overdue"]
+    briefing = climate.climate_context(date(2027, 1, 14))["climate_briefings"][0]
     assert briefing["review_overdue"] and not briefing["expired"]
     assert briefing["summary"] not in briefing["display_summary"]
     assert briefing["status"] == "Update check overdue"
-    reply = climate.climate_reply(date(2026, 12, 10))
+    reply = climate.climate_reply(date(2027, 1, 14))
     assert briefing["summary"] not in reply
     assert briefing["source_url"] in reply
 
@@ -39,7 +43,7 @@ def test_default_uses_malawi_time():
     class Clock:
         @staticmethod
         def now(tz):
-            return datetime(2026, 12, 2, 22, 30, tzinfo=timezone.utc).astimezone(tz)
+            return datetime(2026, 12, 9, 22, 30, tzinfo=timezone.utc).astimezone(tz)
     original = climate.datetime
     try:
         climate.datetime = Clock
@@ -56,16 +60,17 @@ def test_home_and_results_render_sources_and_warning_unknown(language, monkeypat
     class FixedDate(date):
         @classmethod
         def today(cls):
-            return cls(2026, 12, 3)
+            return cls(2026, 12, 10)
     monkeypatch.setattr(watch, "date", FixedDate)
     with app.test_request_context('/?lang=' + language):
         common = dict(actions=watch.ACTIONS, districts=watch.DISTRICTS, crops=watch.CROPS,
                       water_sources=watch.WATER_SOURCES, values={},
-                      **climate.climate_context(date(2026, 12, 3)))
+                      **climate.climate_context(date(2026, 12, 10)))
         home = render_template_string(watch.PAGE, action=None, **common)
         assert "not an all-clear" in home
         assert "Updates are not yet automatic" in home or "zosintha sizinayambe" in home
-        assert "03 Dec 2026" in home
+        assert "10 Dec 2026" in home
+        assert "81%" in home
         assert 'aria-current="page"' in home
         for district in watch.DISTRICTS:
             area = watch.field_payload("check", {"district": district, "crop": "Maize"})
@@ -93,11 +98,11 @@ def test_numbered_climate_service_preserves_human_handoff():
 def test_gunicorn_context_is_scoped_and_idempotent(monkeypatch):
     app = Flask(__name__)
     original = climate.climate_context
-    monkeypatch.setattr(climate, "climate_context", lambda: original(date(2026, 12, 3)))
+    monkeypatch.setattr(climate, "climate_context", lambda: original(date(2026, 12, 10)))
     climate.register_climate_context(app)
     climate.register_climate_context(app)
     assert len(app.template_context_processors[None]) == 2
     with app.test_request_context(watch.PATH):
-        assert "WMO" in render_template_string("{{ climate_briefings[0].source_name }}")
+        assert "NOAA" in render_template_string("{{ climate_briefings[0].source_name }}")
     with app.test_request_context("/agriculture/marketplace"):
         assert render_template_string("{{ climate_briefings is defined }}") == "False"
