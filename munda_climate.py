@@ -10,14 +10,14 @@ WARNINGS_URL = "https://www.metmalawi.gov.mw/weather-warnings/"
 CLIMATE_BRIEFINGS = (
     {
         "title": "Global El Niño update",
-        "source_name": "WMO",
-        "source_url": "https://wmo.int/resources/publication-series/global-seasonal-climate-updates/gscu-d2026-jf2027",
-        "issued_on": date(2026, 12, 3),
-        "reviewed_on": date(2026, 12, 3),
-        "review_due": date(2026, 12, 10),
-        "valid_from": date(2026, 12, 1),
-        "valid_until": date(2027, 2, 28),
-        "summary": "Strong El Niño conditions are forecast to continue through December 2026–February 2027, with Pacific warming peaking around December–January.",
+        "source_name": "NOAA Climate Prediction Center",
+        "source_url": "https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_disc_dec2026/ensodisc.pdf",
+        "issued_on": date(2026, 12, 10),
+        "reviewed_on": date(2026, 12, 10),
+        "review_due": date(2027, 1, 14),
+        "valid_from": date(2026, 12, 10),
+        "valid_until": date(2027, 3, 31),
+        "summary": "NOAA estimates a greater than 81% chance of a strong to very strong El Niño during January–March 2027, with weakening expected afterward.",
         "scope": "Global climate outlook. This does not give the probability of drought at an individual farm.",
     },
     {
