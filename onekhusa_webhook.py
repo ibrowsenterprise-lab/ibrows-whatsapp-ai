@@ -30,15 +30,21 @@ def receive_onekhusa_webhook():
     secret = os.environ.get(secret_name)
     if not merchant or not secret:
         return "", 503
-    if request.headers.get("X-OneKhusa-Merchant-Account-Number") != merchant:
+    callback_merchant = request.headers.get("X-OneKhusa-Merchant-Account-Number")
+    if callback_merchant != merchant:
+        app.logger.warning("OneKhusa sandbox %s rejected: merchant header %s", event,
+                           "mismatch" if callback_merchant else "missing")
         return "", 401
 
     signature = request.headers.get("X-OneKhusa-Webhook-Signature", "")
     if not re.fullmatch(r"[0-9a-fA-F]{128}", signature):
+        app.logger.warning("OneKhusa sandbox %s rejected: signature %s (length %d)",
+                           event, "format invalid" if signature else "missing", len(signature))
         return "", 401
     body = request.get_data()
     expected = hmac.new(secret.encode("utf-8"), body, hashlib.sha512).hexdigest()
     if not hmac.compare_digest(expected, signature.lower()):
+        app.logger.warning("OneKhusa sandbox %s rejected: signature digest mismatch", event)
         return "", 401
 
     payload = request.get_json(silent=True)
