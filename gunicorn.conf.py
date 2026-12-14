@@ -24,6 +24,13 @@ def post_worker_init(worker):
     """Preserve MetaTag verification and connect public WhatsApp to the AI."""
     flask_app = worker.wsgi
     if flask_app.import_name == "onekhusa_webhook":
+        import os
+        from onekhusa_sandbox_ledger import bind_order_owner
+
+        fixture = (os.environ["ONEKHUSA_SANDBOX_DATABASE_URL"], "IBROWSPERSIST20261214")
+        secret = os.environ["ONEKHUSA_SANDBOX_OWNER_SECRET"]
+        bind_order_owner(*fixture, "website", "ibrows_synthetic_web_owner", secret)
+        bind_order_owner(*fixture, "whatsapp", "15550100009", secret)
         return
     register_climate_context(flask_app)
     register_public_ai_shortcut(flask_app)
