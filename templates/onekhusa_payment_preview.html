@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>IBROWS · Sandbox payment preview</title>
+  <style>
+    :root { color-scheme: light; color: #142826; background: #edf4f0; font: 16px/1.55 system-ui, sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(930px, 100% - 40px); margin: 8vh auto; }
+    header { border-bottom: 1px solid #bfd1ca; padding-bottom: 26px; }
+    .brand { font-weight: 750; color: #20574a; }
+    h1 { font-size: clamp(2rem, 5vw, 3.5rem); line-height: 1.07; margin: 14px 0 10px; letter-spacing: -.045em; }
+    p { margin: 0; }
+    .muted { color: #455f57; }
+    .views { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 28px; }
+    section { min-width: 0; background: white; border: 1px solid #d1dfd9; border-radius: 18px; padding: 24px; }
+    h2 { font-size: 1.2rem; margin: 0 0 20px; }
+    dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 0; }
+    dt { color: #455f57; }
+    dd { margin: 0; overflow-wrap: anywhere; }
+    .status { font-weight: 750; color: #20574a; }
+    .message { background: #e3f3eb; border-radius: 4px 16px 16px; padding: 16px; }
+    .message span { display: block; margin-top: 6px; }
+    footer { margin-top: 20px; color: #455f57; }
+    @media (max-width: 690px) { .views { grid-template-columns: 1fr; } main { margin-top: 28px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="brand">IBROWS Enterprise · Sandbox</p>
+      <h1>Payment status preview</h1>
+      <p class="muted">CV and cover letter · MWK 5,000 test order</p>
+    </header>
+    <div class="views">
+      <section aria-labelledby="web">
+        <h2 id="web">Website order status</h2>
+        <dl>
+          <dt>Payment</dt><dd class="status">{{ website_status }}</dd>
+          <dt>Order</dt><dd>{{ reference }}</dd>
+          <dt>Amount</dt><dd>MWK 5,000</dd>
+        </dl>
+      </section>
+      <section aria-labelledby="chat">
+        <h2 id="chat">WhatsApp reply preview</h2>
+        <p class="message">{{ whatsapp_message }}<span>Order {{ reference }}</span></p>
+      </section>
+    </div>
+    <footer>This preview uses a synthetic order. No WhatsApp message is sent.</footer>
+  </main>
+</body>
+</html>
