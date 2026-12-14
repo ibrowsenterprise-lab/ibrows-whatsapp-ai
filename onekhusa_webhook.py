@@ -3,7 +3,8 @@
 Run with gunicorn onekhusa_webhook:app. Configure the sandbox merchant number
 and both event-specific webhook secrets as environment variables. This receiver
 records verification in application logs. Set ONEKHUSA_SANDBOX_LEDGER_PATH
-for a pre-initialized SQLite fixture, or set ONEKHUSA_SANDBOX_DATABASE_URL\nfor the dedicated sandbox PostgreSQL database.
+for a pre-initialized SQLite fixture, or set ONEKHUSA_SANDBOX_DATABASE_URL
+for the dedicated sandbox PostgreSQL database.
 """
 import hashlib
 import hmac
@@ -11,9 +12,9 @@ import os
 import re
 import sqlite3
 
-from onekhusa_sandbox_ledger import LedgerUnavailable, initialize_ledger, reconcile
+from onekhusa_sandbox_ledger import LedgerUnavailable, get_order_status, initialize_ledger, reconcile
 
-from flask import Flask, request
+from flask import Flask, jsonify, request
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
@@ -75,3 +76,33 @@ def receive_onekhusa_webhook():
 
     app.logger.warning("Verified OneKhusa sandbox callback: %s", event)
     return "", 204
+
+
+@app.get("/sandbox/payment-status/<reference>")
+def sandbox_payment_status(reference):
+    """Read a sandbox status for a trusted website or WhatsApp backend."""
+    configured_token = os.environ.get("ONEKHUSA_SANDBOX_STATUS_TOKEN")
+    if not configured_token:
+        return "", 503
+
+    supplied = request.headers.get("Authorization", "")
+    expected = f"Bearer {configured_token}"
+    if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
+        return "", 401, {"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"}
+
+    if not re.fullmatch(r"[A-Za-z0-9]{5,25}", reference):
+        return "", 400
+    ledger_path = SANDBOX_DATABASE_URL or os.environ.get("ONEKHUSA_SANDBOX_LEDGER_PATH")
+    if not ledger_path:
+        return "", 503
+    try:
+        status = get_order_status(ledger_path, reference)
+    except (sqlite3.Error, LedgerUnavailable):
+        app.logger.error("OneKhusa sandbox status ledger unavailable")
+        return "", 503
+    if status is None:
+        return "", 404, {"Cache-Control": "no-store"}
+
+    response = jsonify(reference=reference, status=status, sandbox=True)
+    response.headers["Cache-Control"] = "no-store"
+    return response
