@@ -14,7 +14,7 @@ import sqlite3
 
 from onekhusa_sandbox_ledger import LedgerUnavailable, get_order_status, get_owned_order_status, initialize_ledger, reconcile
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, make_response, render_template, request
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
@@ -132,3 +132,34 @@ def sandbox_customer_payment_status():
         return "", 400
     return sandbox_status_response(data.get("reference"), get_owned_order_status,
                                    data["channel"], data.get("identity"), owner_secret)
+
+
+@app.get("/sandbox/payment-preview")
+def sandbox_payment_preview():
+    """Show only the fixed synthetic order, through both ownership checks."""
+    owner_secret = os.environ.get("ONEKHUSA_SANDBOX_OWNER_SECRET")
+    if not owner_secret or not SANDBOX_DATABASE_URL:
+        return "Sandbox preview unavailable.", 503
+
+    reference = "IBROWSPERSIST20261214"
+    try:
+        website = get_owned_order_status(SANDBOX_DATABASE_URL, reference, "website",
+                                         "ibrows_synthetic_web_owner", owner_secret)
+        whatsapp = get_owned_order_status(SANDBOX_DATABASE_URL, reference, "whatsapp",
+                                          "15550100009", owner_secret)
+    except (sqlite3.Error, LedgerUnavailable):
+        return "Sandbox preview unavailable.", 503
+    if website is None or whatsapp is None:
+        return "Sandbox preview order unavailable.", 404
+
+    messages = {
+        "pending": "Your MWK 5,000 test payment is pending.",
+        "paid": "Your MWK 5,000 test payment was received. Thank you.",
+        "reversed": "Your MWK 5,000 test payment was reversed.",
+    }
+    response = make_response(render_template(
+        "onekhusa_payment_preview.html", reference=reference,
+        website_status=website.capitalize(), whatsapp_message=messages[whatsapp],
+    ))
+    response.headers["Cache-Control"] = "no-store"
+    return response
