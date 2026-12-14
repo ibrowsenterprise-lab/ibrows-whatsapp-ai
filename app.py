@@ -19822,11 +19822,11 @@ def receive_webhook():
             return "EVENT_RECEIVED", 200
 
         if message_type == "text":
-            from onekhusa_channel_status import sandbox_whatsapp_status_reply
+            from onekhusa_channel_status import sandbox_whatsapp_history_text, sandbox_whatsapp_status_reply
 
             sandbox_reply = sandbox_whatsapp_status_reply(customer_number, customer_message)
             if sandbox_reply is not None:
-                save_message(customer_number, "user", customer_message)
+                save_message(customer_number, "user", sandbox_whatsapp_history_text(customer_message))
                 save_message(customer_number, "assistant", sandbox_reply)
                 store_pending_reply(message_id, sandbox_reply)
                 sent = send_whatsapp_message(customer_number, sandbox_reply)
