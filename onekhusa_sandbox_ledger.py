@@ -2,14 +2,14 @@
 import json
 import re
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from decimal import Decimal
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sandbox_orders (
     reference TEXT PRIMARY KEY,
     tan TEXT NOT NULL UNIQUE,
-    amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+    amount_minor BIGINT NOT NULL CHECK (amount_minor > 0),
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'reversed')),
     provider_reference TEXT UNIQUE
 );
@@ -17,11 +17,52 @@ CREATE TABLE IF NOT EXISTS sandbox_payment_events (
     provider_reference TEXT NOT NULL,
     event TEXT NOT NULL,
     order_reference TEXT NOT NULL REFERENCES sandbox_orders(reference),
-    received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    received_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (provider_reference, event)
 );
 """
+class LedgerUnavailable(RuntimeError):
+    """The configured PostgreSQL ledger cannot be reached or used."""
+
+
 STATES = {"payrequest.success": ("S", "paid"), "payrequest.reversed": ("R", "reversed")}
+
+
+@contextmanager
+def ledger_connection(location):
+    if str(location).startswith(("postgresql://", "postgres://")):
+        try:
+            import psycopg
+        except ImportError as error:
+            raise LedgerUnavailable("Install the PostgreSQL driver") from error
+        try:
+            with psycopg.connect(location, connect_timeout=5) as db:
+                # Serialize sandbox events, including cross-order transaction conflicts.
+                db.execute("SELECT pg_advisory_xact_lock(581602144)")
+                yield lambda sql, values=(): db.execute(sql.replace("?", "%s"), values)
+        except psycopg.Error as error:
+            raise LedgerUnavailable("PostgreSQL ledger operation failed") from error
+        return
+
+    with closing(sqlite3.connect(location)) as db, db:
+        db.execute("PRAGMA foreign_keys = ON")
+        db.execute("BEGIN IMMEDIATE")
+        yield db.execute
+
+
+def initialize_ledger(location):
+    with ledger_connection(location) as execute:
+        for statement in SCHEMA.strip().split(";"):
+            if statement.strip():
+                execute(statement)
+
+
+def get_order_status(location, reference):
+    with ledger_connection(location) as execute:
+        result = execute(
+            "SELECT status FROM sandbox_orders WHERE reference = ?", (reference,),
+        ).fetchone()
+        return result[0] if result else None
 
 
 def register_order(db_path, reference, tan, amount_minor):
@@ -32,9 +73,9 @@ def register_order(db_path, reference, tan, amount_minor):
         raise ValueError("Invalid OneKhusa TAN")
     if type(amount_minor) is not int or not 0 < amount_minor < 10**15:
         raise ValueError("Invalid amount in tambala")
-    with closing(sqlite3.connect(db_path)) as db, db:
-        db.executescript(SCHEMA)
-        db.execute(
+    initialize_ledger(db_path)
+    with ledger_connection(db_path) as execute:
+        execute(
             "INSERT INTO sandbox_orders(reference, tan, amount_minor) VALUES (?, ?, ?)",
             (reference, tan, amount_minor),
         )
@@ -73,10 +114,8 @@ def reconcile(db_path, event, raw_body):
         return "invalid_payload"
     minor = int(exact_amount * 100)
 
-    with closing(sqlite3.connect(db_path)) as db, db:
-        db.execute("PRAGMA foreign_keys = ON")
-        db.execute("BEGIN IMMEDIATE")
-        order = db.execute(
+    with ledger_connection(db_path) as execute:
+        order = execute(
             "SELECT tan, amount_minor, status, provider_reference FROM sandbox_orders WHERE reference = ?",
             (reference,),
         ).fetchone()
@@ -87,21 +126,21 @@ def reconcile(db_path, event, raw_body):
             return "order_mismatch"
         if previous_reference is not None and previous_reference != provider_reference:
             return "transaction_conflict"
-        owner = db.execute(
+        owner = execute(
             "SELECT reference FROM sandbox_orders WHERE provider_reference = ?", (provider_reference,),
         ).fetchone()
         if owner is not None and owner[0] != reference:
             return "transaction_conflict"
-        saved = db.execute(
-            "INSERT OR IGNORE INTO sandbox_payment_events(provider_reference, event, order_reference) "
-            "VALUES (?, ?, ?)",
+        saved = execute(
+            "INSERT INTO sandbox_payment_events(provider_reference, event, order_reference) "
+            "VALUES (?, ?, ?) ON CONFLICT (provider_reference, event) DO NOTHING",
             (provider_reference, event, reference),
         )
         if not saved.rowcount:
             return "duplicate"
         if status == "reversed":
             return "late_success"
-        db.execute(
+        execute(
             "UPDATE sandbox_orders SET status = ?, provider_reference = ? WHERE reference = ?",
             (target, provider_reference, reference),
         )
