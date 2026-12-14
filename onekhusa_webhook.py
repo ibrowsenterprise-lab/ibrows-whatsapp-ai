@@ -14,7 +14,7 @@ import secrets
 import sqlite3
 from datetime import datetime
 
-from onekhusa_sandbox_ledger import LedgerUnavailable, get_order_status, get_owned_order_status, initialize_ledger, issue_whatsapp_link, reconcile, redeem_whatsapp_link, register_order
+from onekhusa_sandbox_ledger import LedgerUnavailable, get_order_status, get_owned_order_status, get_owned_paid_receipt, initialize_ledger, issue_whatsapp_link, reconcile, redeem_whatsapp_link, register_order
 
 from flask import Flask, jsonify, make_response, render_template, request, redirect, session, url_for
 
@@ -309,3 +309,29 @@ def sandbox_redeem_whatsapp_link():
     if reference is None:
         return "", 404, {"Cache-Control": "no-store"}
     return jsonify(reference=reference, sandbox=True), 200, {"Cache-Control": "no-store"}
+
+
+@app.get("/sandbox/checkout/receipt")
+def sandbox_checkout_receipt():
+    owner_secret = os.environ.get("ONEKHUSA_SANDBOX_OWNER_SECRET")
+    if not SANDBOX_DATABASE_URL or not owner_secret or not app.secret_key:
+        return "Sandbox receipt unavailable.", 503
+    reference = session.get(CHECKOUT_REFERENCE_KEY)
+    if not reference:
+        return "Sandbox receipt unavailable.", 404, {"Cache-Control": "no-store"}
+    try:
+        receipt = get_owned_paid_receipt(SANDBOX_DATABASE_URL, reference,
+                                         checkout_website_owner(reference, owner_secret), owner_secret)
+    except (sqlite3.Error, LedgerUnavailable):
+        return "Sandbox receipt unavailable.", 503
+    if receipt is None:
+        return "Sandbox receipt unavailable.", 404, {"Cache-Control": "no-store"}
+
+    minor, payment_reference, _ = receipt
+    kwacha, tambala = divmod(minor, 100)
+    response = make_response(render_template(
+        "onekhusa_receipt.html", reference=reference, payment_reference=payment_reference,
+        amount=f"MWK {kwacha:,}.{tambala:02d}",
+    ))
+    response.headers["Cache-Control"] = "no-store"
+    return response
