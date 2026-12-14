@@ -50,12 +50,17 @@ def post(path, payload, token=None, idempotency_key=None):
         if path == "/account/getAccessToken":
             try:
                 details = json.loads(error.read(16384))
-                errors = details.get("errors", {}) if isinstance(details, dict) else {}
-                known_fields = ("apiKey", "apiSecret", "organisationId", "merchantAccountNumber")
-                if isinstance(errors, dict):
-                    fields = [name for name in known_fields if name.lower() in {key.lower() for key in errors}]
-                    if fields:
-                        hint = " Validation fields: " + ", ".join(fields) + "."
+                if isinstance(details, dict):
+                    code = details.get("errorCode")
+                    if isinstance(code, str) and re.fullmatch(r"[A-Z][0-9]{3}", code):
+                        hint += f" Provider code: {code}."
+                    errors = details.get("errors", [])
+                    if isinstance(errors, (dict, list)):
+                        issues = re.sub(r"[^a-z]", "", " ".join(str(item).lower() for item in errors))
+                        labels = ("apiKey", "apiSecret", "organisationId", "organizationId", "merchantAccountNumber")
+                        fields = [name for name in labels if name.lower() in issues]
+                        if fields:
+                            hint += " Validation fields: " + ", ".join(fields) + "."
             except (ValueError, OSError):
                 pass
         raise SystemExit(f"OneKhusa returned HTTP {error.code} for {path}.{hint}") from None
@@ -69,11 +74,16 @@ def post(path, payload, token=None, idempotency_key=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("reference", nargs="?")
-    parser.add_argument("--reverse", metavar="TRANSACTION_REFERENCE")
+    operation = parser.add_mutually_exclusive_group()
+    operation.add_argument("--reverse", metavar="TRANSACTION_REFERENCE")
+    operation.add_argument("--auth-only", action="store_true")
     parser.add_argument("--tan")
     parser.add_argument("--connector-id", type=int)
     args = parser.parse_args()
-    if args.reverse is not None:
+    if args.auth_only:
+        if args.reference or args.tan is not None or args.connector_id is not None:
+            parser.error("--auth-only does not take payment arguments")
+    elif args.reverse is not None:
         if args.reference or args.tan is not None or args.connector_id is not None:
             parser.error("--reverse cannot be combined with a request reference, TAN or connector ID")
         if not re.fullmatch(r"[A-Za-z0-9]{5,64}", args.reverse):
@@ -102,6 +112,10 @@ def main():
     token = auth.get("accessToken")
     if not isinstance(token, str) or not token:
         raise SystemExit("OneKhusa did not return an access token.")
+
+    if args.auth_only:
+        print("OneKhusa sandbox token request succeeded.")
+        return
 
     if args.reverse is not None:
         post("/collections/reverse/simulate", {
