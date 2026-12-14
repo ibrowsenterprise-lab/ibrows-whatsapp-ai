@@ -24,6 +24,27 @@ def post_worker_init(worker):
     """Preserve MetaTag verification and connect public WhatsApp to the AI."""
     flask_app = worker.wsgi
     if flask_app.import_name == "onekhusa_webhook":
+        import json
+        import os
+        from onekhusa_sandbox_ledger import get_order_status, reconcile, register_order
+
+        database = os.environ["ONEKHUSA_SANDBOX_DATABASE_URL"]
+        reference = "IBROWSPERSIST20261214"
+        tan = "1000121411"
+        before = get_order_status(database, reference)
+        if before is None:
+            register_order(database, reference, tan, 500000)
+        result = reconcile(database, "payrequest.success", json.dumps({
+            "transactionReferenceNumber": "IBROWSPERSISTTX20261214",
+            "transactionAmount": 5000,
+            "transactionStatusCode": "S",
+            "metaData": {"referenceNumber": reference, "timedAccountNumber": tan},
+        }).encode())
+        after = get_order_status(database, reference)
+        if after != "paid" or result not in {"paid", "duplicate"}:
+            raise RuntimeError("Sandbox persistence fixture failed")
+        worker.log.info("Sandbox PostgreSQL persistence fixture: before=%s event=%s after=%s",
+                        before, result, after)
         return
     register_climate_context(flask_app)
     register_public_ai_shortcut(flask_app)
