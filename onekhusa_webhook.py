@@ -2,12 +2,16 @@
 
 Run with gunicorn onekhusa_webhook:app. Configure the sandbox merchant number
 and both event-specific webhook secrets as environment variables. This receiver
-records verification in application logs without updating customer orders.
+records verification in application logs. Set ONEKHUSA_SANDBOX_LEDGER_PATH
+to reconcile against a separate, pre-initialized SQLite sandbox ledger.
 """
 import hashlib
 import hmac
 import os
 import re
+import sqlite3
+
+from onekhusa_sandbox_ledger import reconcile
 
 from flask import Flask, request
 
@@ -50,6 +54,19 @@ def receive_onekhusa_webhook():
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict) or not payload:
         return "", 400
+
+    ledger_path = os.environ.get("ONEKHUSA_SANDBOX_LEDGER_PATH")
+    if ledger_path:
+        try:
+            result = reconcile(ledger_path, event, body)
+        except sqlite3.Error:
+            app.logger.error("OneKhusa sandbox ledger unavailable")
+            return "", 503
+        app.logger.warning("OneKhusa sandbox reconciliation: %s", result)
+        if result == "invalid_payload":
+            return "", 400
+        if result in {"unknown_order", "order_mismatch", "transaction_conflict"}:
+            return "", 409
 
     app.logger.warning("Verified OneKhusa sandbox callback: %s", event)
     return "", 204
