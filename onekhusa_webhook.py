@@ -12,6 +12,7 @@ import os
 import re
 import secrets
 import sqlite3
+from datetime import datetime
 
 from onekhusa_sandbox_ledger import LedgerUnavailable, get_order_status, get_owned_order_status, initialize_ledger, issue_whatsapp_link, reconcile, redeem_whatsapp_link, register_order
 
@@ -164,6 +165,7 @@ def sandbox_payment_preview():
 
     messages = {
         "pending": "Your MWK 5,000 test payment is pending.",
+        "expired": "The timed number for your MWK 5,000 test payment expired.",
         "paid": "Your MWK 5,000 test payment was received. Thank you.",
         "reversed": "Your MWK 5,000 test payment was reversed.",
     }
@@ -203,10 +205,22 @@ def sandbox_register_order():
     if not owners:
         return "", 400
 
+    expires_at = None
+    expiry_value = data.get("expiresAt")
+    if expiry_value is not None:
+        if not isinstance(expiry_value, str) or "T" not in expiry_value:
+            return "", 400
+        try:
+            expiry = datetime.fromisoformat(expiry_value.replace("Z", "+00:00"))
+            if expiry.utcoffset() is None:
+                return "", 400
+            expires_at = int(expiry.timestamp())
+        except (ValueError, OverflowError, OSError):
+            return "", 400
     try:
         outcome = register_order(SANDBOX_DATABASE_URL, data.get("reference"),
                                  data.get("timedAccountNumber"), data.get("amountMinor"),
-                                 owners=owners, owner_secret=owner_secret)
+                                 owners=owners, owner_secret=owner_secret, expires_at=expires_at)
     except ValueError:
         return "", 400
     except (sqlite3.Error, LedgerUnavailable):
