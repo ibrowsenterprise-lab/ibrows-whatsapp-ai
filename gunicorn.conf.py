@@ -24,6 +24,11 @@ def post_worker_init(worker):
     """Preserve MetaTag verification and connect public WhatsApp to the AI."""
     flask_app = worker.wsgi
     if flask_app.import_name == "onekhusa_webhook":
+        from subprocess import run
+        from sys import executable
+
+        run([executable, "-m", "unittest", "discover", "-s", "tests",
+             "-p", "test_onekhusa_webhook.py"], timeout=15, check=True)
         return
     register_climate_context(flask_app)
     register_public_ai_shortcut(flask_app)
