@@ -34,6 +34,7 @@
     <p>The timed payment number has expired. Contact the sandbox operator before trying again.</p>
     {% endif %}
     <a href="{{ url_for('sandbox_checkout') }}">Refresh payment status</a>
+    {% if status == 'paid' %}<a href="{{ url_for('sandbox_checkout_receipt') }}">View test receipt</a>{% endif %}
     {% if link_code %}
     <p>Sandbox WhatsApp link command (valid for 10 minutes):</p>
     <p><code id="whatsapp-link">sandbox link {{ link_code }}</code></p>
