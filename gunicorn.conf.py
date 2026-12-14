@@ -23,6 +23,8 @@ MITGO_META_TAG = '<meta name="mitgo-verification" content="0f143843-cefa-4d05-91
 def post_worker_init(worker):
     """Preserve MetaTag verification and connect public WhatsApp to the AI."""
     flask_app = worker.wsgi
+    if flask_app.import_name == "onekhusa_webhook":
+        return
     register_climate_context(flask_app)
     register_public_ai_shortcut(flask_app)
     install_crm_improvements(flask_app)
