@@ -12,7 +12,7 @@ import os
 import re
 import sqlite3
 
-from onekhusa_sandbox_ledger import LedgerUnavailable, get_order_status, get_owned_order_status, initialize_ledger, reconcile
+from onekhusa_sandbox_ledger import LedgerUnavailable, get_order_status, get_owned_order_status, initialize_ledger, reconcile, register_order
 
 from flask import Flask, jsonify, make_response, render_template, request
 
@@ -78,8 +78,8 @@ def receive_onekhusa_webhook():
     return "", 204
 
 
-def sandbox_status_token():
-    token = os.environ.get("ONEKHUSA_SANDBOX_STATUS_TOKEN")
+def sandbox_backend_token(variable):
+    token = os.environ.get(variable)
     if not token:
         return None, ("", 503)
     supplied = request.headers.get("Authorization", "")
@@ -112,7 +112,7 @@ def sandbox_status_response(reference, lookup, *lookup_args):
 @app.get("/sandbox/payment-status/<reference>")
 def sandbox_payment_status(reference):
     """Read status for authorized sandbox diagnostics."""
-    _, error = sandbox_status_token()
+    _, error = sandbox_backend_token("ONEKHUSA_SANDBOX_STATUS_TOKEN")
     if error:
         return error
     return sandbox_status_response(reference, get_order_status)
@@ -121,7 +121,7 @@ def sandbox_payment_status(reference):
 @app.post("/sandbox/customer-payment-status")
 def sandbox_customer_payment_status():
     """Accept only identities asserted by a trusted, authenticated backend."""
-    _, error = sandbox_status_token()
+    _, error = sandbox_backend_token("ONEKHUSA_SANDBOX_STATUS_TOKEN")
     if error:
         return error
     owner_secret = os.environ.get("ONEKHUSA_SANDBOX_OWNER_SECRET")
@@ -163,3 +163,35 @@ def sandbox_payment_preview():
     ))
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.post("/sandbox/orders")
+def sandbox_register_order():
+    """Register an issued sandbox TAN and its authenticated channel owners."""
+    _, error = sandbox_backend_token("ONEKHUSA_SANDBOX_ORDER_TOKEN")
+    if error:
+        return error
+    owner_secret = os.environ.get("ONEKHUSA_SANDBOX_OWNER_SECRET")
+    if not SANDBOX_DATABASE_URL or not owner_secret:
+        return "", 503
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or data.get("currency") != "MWK":
+        return "", 400
+    owners = data.get("owners")
+    if not isinstance(owners, dict) or not owners or not owners.keys() <= {"website", "whatsapp"}:
+        return "", 400
+
+    try:
+        outcome = register_order(SANDBOX_DATABASE_URL, data.get("reference"),
+                                 data.get("timedAccountNumber"), data.get("amountMinor"),
+                                 owners=owners, owner_secret=owner_secret)
+    except ValueError:
+        return "", 400
+    except (sqlite3.Error, LedgerUnavailable):
+        app.logger.error("OneKhusa sandbox order registration unavailable")
+        return "", 503
+    if outcome == "conflict":
+        return "", 409
+    response = jsonify(reference=data["reference"], registration=outcome, sandbox=True)
+    response.headers["Cache-Control"] = "no-store"
+    return response, 201 if outcome == "created" else 200
