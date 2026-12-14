@@ -46,7 +46,19 @@ def post(path, payload, token=None, idempotency_key=None):
         with build_opener(NoRedirect()).open(request, timeout=15) as response:
             result = json.load(response)
     except HTTPError as error:
-        raise SystemExit(f"OneKhusa returned HTTP {error.code} for {path}.") from None
+        hint = ""
+        if path == "/account/getAccessToken":
+            try:
+                details = json.loads(error.read(16384))
+                errors = details.get("errors", {}) if isinstance(details, dict) else {}
+                known_fields = ("apiKey", "apiSecret", "organisationId", "merchantAccountNumber")
+                if isinstance(errors, dict):
+                    fields = [name for name in known_fields if name.lower() in {key.lower() for key in errors}]
+                    if fields:
+                        hint = " Validation fields: " + ", ".join(fields) + "."
+            except (ValueError, OSError):
+                pass
+        raise SystemExit(f"OneKhusa returned HTTP {error.code} for {path}.{hint}") from None
     except (URLError, TimeoutError, ValueError):
         raise SystemExit(f"Could not read the OneKhusa response for {path}.") from None
     if not isinstance(result, dict):
