@@ -24,19 +24,6 @@ def post_worker_init(worker):
     """Preserve MetaTag verification and connect public WhatsApp to the AI."""
     flask_app = worker.wsgi
     if flask_app.import_name == "onekhusa_webhook":
-        import os
-        from onekhusa_sandbox_ledger import register_order
-        from onekhusa_webhook import checkout_website_owner
-
-        secret = os.environ["ONEKHUSA_SANDBOX_OWNER_SECRET"]
-        reference = "CV4AF72190C93822F50F6EE1"
-        outcome = register_order(os.environ["ONEKHUSA_SANDBOX_DATABASE_URL"], reference,
-                                 "15515357", 500000,
-                                 owners={"website": checkout_website_owner(reference, secret)},
-                                 owner_secret=secret)
-        if outcome not in {"created", "existing"}:
-            raise RuntimeError("Receipt verification order could not be registered")
-        worker.log.info("OneKhusa sandbox receipt verification order: %s", outcome)
         return
     register_climate_context(flask_app)
     register_public_ai_shortcut(flask_app)
