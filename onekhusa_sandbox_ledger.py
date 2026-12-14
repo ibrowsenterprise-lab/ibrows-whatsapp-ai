@@ -303,3 +303,19 @@ def redeem_whatsapp_link(location, code, verified_sender, secret):
         execute("UPDATE sandbox_whatsapp_links SET redeemed_owner = ? WHERE code_digest = ?",
                 (owner, digest))
         return reference
+
+
+def get_owned_paid_receipt(location, reference, website_identity, secret):
+    digest = owner_digest("website", website_identity, secret)
+    with ledger_connection(location) as execute:
+        row = execute(
+            "SELECT orders.amount_minor, orders.provider_reference, events.received_at "
+            "FROM sandbox_orders AS orders "
+            "JOIN sandbox_order_access AS access ON access.order_reference = orders.reference "
+            "JOIN sandbox_payment_events AS events ON events.order_reference = orders.reference "
+            "AND events.provider_reference = orders.provider_reference AND events.event = 'payrequest.success' "
+            "WHERE orders.reference = ? AND access.channel = 'website' AND access.owner_digest = ? "
+            "AND orders.status = 'paid'",
+            (reference, digest),
+        ).fetchone()
+    return row
