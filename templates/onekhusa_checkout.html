@@ -28,7 +28,11 @@
       <dt>Amount</dt><dd>MWK 5,000</dd>
       <dt>Payment</dt><dd id="payment-status">{{ status|capitalize if status else "Awaiting test payment setup" }}</dd>
     </dl>
-    {% if not status %}<p>Give this order reference to the sandbox operator to set up a test payment.</p>{% endif %}
+    {% if not status %}
+    <p>Give this order reference to the sandbox operator to set up a test payment.</p>
+    {% elif status == 'expired' %}
+    <p>The timed payment number has expired. Contact the sandbox operator before trying again.</p>
+    {% endif %}
     <a href="{{ url_for('sandbox_checkout') }}">Refresh payment status</a>
     {% if link_code %}
     <p>Sandbox WhatsApp link command (valid for 10 minutes):</p>
