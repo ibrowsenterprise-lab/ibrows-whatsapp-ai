@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>IBROWS · Sandbox receipt</title>
+  <style>
+    :root { color: #152823; background: #eef4f0; font: 16px/1.55 system-ui, sans-serif; }
+    body { margin: 0; }
+    main { box-sizing: border-box; max-width: 620px; margin: 32px auto; padding: 30px; background: white; }
+    h1 { line-height: 1.15; }
+    dl { display: grid; grid-template-columns: auto 1fr; gap: 12px 24px; }
+    dt { font-weight: 700; }
+    dd { margin: 0; overflow-wrap: anywhere; }
+    a { color: #20574a; }
+    @media print { :root { background: white; } main { margin: 0; padding: 0; } nav { display: none; } }
+  </style>
+</head>
+<body>
+  <main>
+    <p>IBROWS Enterprise · Sandbox</p>
+    <h1>Test payment receipt</h1>
+    <dl>
+      <dt>Service</dt><dd>CV and cover letter</dd>
+      <dt>Amount paid</dt><dd>{{ amount }}</dd>
+      <dt>Order</dt><dd>{{ reference }}</dd>
+      <dt>OneKhusa reference</dt><dd>{{ payment_reference }}</dd>
+    </dl>
+    <p>Simulated payment. No real money was received.</p>
+    <nav><a href="{{ url_for('sandbox_checkout') }}">Back to checkout</a></nav>
+  </main>
+</body>
+</html>
