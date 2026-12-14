@@ -3,7 +3,9 @@ import hashlib
 import hmac
 import json
 import re
+import secrets
 import sqlite3
+import time
 from contextlib import closing, contextmanager
 from decimal import Decimal
 
@@ -20,6 +22,12 @@ CREATE TABLE IF NOT EXISTS sandbox_order_access (
     channel TEXT NOT NULL CHECK (channel IN ('website', 'whatsapp')),
     owner_digest TEXT NOT NULL,
     PRIMARY KEY (order_reference, channel)
+);
+CREATE TABLE IF NOT EXISTS sandbox_whatsapp_links (
+    order_reference TEXT PRIMARY KEY REFERENCES sandbox_orders(reference),
+    code_digest TEXT NOT NULL UNIQUE,
+    expires_at BIGINT NOT NULL,
+    redeemed_owner TEXT
 );
 CREATE TABLE IF NOT EXISTS sandbox_payment_events (
     provider_reference TEXT NOT NULL,
@@ -218,3 +226,57 @@ def reconcile(db_path, event, raw_body):
             (target, provider_reference, reference),
         )
         return target
+
+
+def issue_whatsapp_link(location, reference, website_identity, secret):
+    website = owner_digest("website", website_identity, secret)
+    code = secrets.token_urlsafe(24)
+    digest = hashlib.sha256(code.encode()).hexdigest()
+    with ledger_connection(location) as execute:
+        owner = execute(
+            "SELECT owner_digest FROM sandbox_order_access WHERE order_reference = ? AND channel = 'website'",
+            (reference,),
+        ).fetchone()
+        if owner is None or not hmac.compare_digest(owner[0], website):
+            return None
+        already_linked = execute(
+            "SELECT 1 FROM sandbox_order_access WHERE order_reference = ? AND channel = 'whatsapp'",
+            (reference,),
+        ).fetchone()
+        if already_linked:
+            return None
+        execute(
+            "INSERT INTO sandbox_whatsapp_links(order_reference, code_digest, expires_at) VALUES (?, ?, ?) "
+            "ON CONFLICT (order_reference) DO UPDATE SET code_digest = excluded.code_digest, "
+            "expires_at = excluded.expires_at, redeemed_owner = NULL",
+            (reference, digest, int(time.time()) + 600),
+        )
+        return code
+
+
+def redeem_whatsapp_link(location, code, verified_sender, secret):
+    if not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9_-]{32}", code):
+        raise ValueError("Invalid sandbox link code")
+    owner = owner_digest("whatsapp", verified_sender, secret)
+    digest = hashlib.sha256(code.encode()).hexdigest()
+    with ledger_connection(location) as execute:
+        link = execute(
+            "SELECT order_reference, expires_at, redeemed_owner FROM sandbox_whatsapp_links WHERE code_digest = ?",
+            (digest,),
+        ).fetchone()
+        if link is None or link[1] <= int(time.time()):
+            return None
+        reference, _, redeemed_owner = link
+        if redeemed_owner:
+            return reference if hmac.compare_digest(redeemed_owner, owner) else None
+
+        inserted = execute(
+            "INSERT INTO sandbox_order_access(order_reference, channel, owner_digest) "
+            "VALUES (?, 'whatsapp', ?) ON CONFLICT (order_reference, channel) DO NOTHING",
+            (reference, owner),
+        )
+        if not inserted.rowcount:
+            return None
+        execute("UPDATE sandbox_whatsapp_links SET redeemed_owner = ? WHERE code_digest = ?",
+                (owner, digest))
+        return reference
