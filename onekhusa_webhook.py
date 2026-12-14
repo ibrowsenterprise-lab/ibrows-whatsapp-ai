@@ -13,7 +13,7 @@ import re
 import secrets
 import sqlite3
 
-from onekhusa_sandbox_ledger import LedgerUnavailable, get_order_status, get_owned_order_status, initialize_ledger, reconcile, register_order
+from onekhusa_sandbox_ledger import LedgerUnavailable, get_order_status, get_owned_order_status, initialize_ledger, issue_whatsapp_link, reconcile, redeem_whatsapp_link, register_order
 
 from flask import Flask, jsonify, make_response, render_template, request, redirect, session, url_for
 
@@ -232,14 +232,27 @@ def sandbox_checkout():
         return "Sandbox checkout unavailable.", 503
 
     reference = session.get(CHECKOUT_REFERENCE_KEY)
+    link_code = None
     if request.method == "POST":
         expected = session.get("onekhusa_sandbox_checkout_csrf", "")
         supplied = request.form.get("csrf", "")
         if not expected or not hmac.compare_digest(expected.encode(), supplied.encode()):
             return "", 403
-        if reference is None:
-            session[CHECKOUT_REFERENCE_KEY] = f"CV{secrets.token_hex(11).upper()}"
-        return redirect(url_for("sandbox_checkout"), code=303)
+        if request.form.get("action") == "link":
+            if reference is None:
+                return "", 404
+            try:
+                link_code = issue_whatsapp_link(
+                    SANDBOX_DATABASE_URL, reference, checkout_website_owner(reference, owner_secret), owner_secret,
+                )
+            except (sqlite3.Error, LedgerUnavailable):
+                return "Sandbox checkout unavailable.", 503
+            if link_code is None:
+                return "This order is unavailable for linking or already linked.", 409
+        else:
+            if reference is None:
+                session[CHECKOUT_REFERENCE_KEY] = f"CV{secrets.token_hex(11).upper()}"
+            return redirect(url_for("sandbox_checkout"), code=303)
 
     csrf = session.get("onekhusa_sandbox_checkout_csrf")
     if csrf is None:
@@ -254,7 +267,31 @@ def sandbox_checkout():
         except (sqlite3.Error, LedgerUnavailable):
             return "Sandbox checkout unavailable.", 503
     response = make_response(render_template(
-        "onekhusa_checkout.html", reference=reference, status=status, csrf=csrf,
+        "onekhusa_checkout.html", reference=reference, status=status, csrf=csrf, link_code=link_code,
     ))
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.post("/sandbox/whatsapp-link")
+def sandbox_redeem_whatsapp_link():
+    _, error = sandbox_backend_token("ONEKHUSA_SANDBOX_STATUS_TOKEN")
+    if error:
+        return error
+    owner_secret = os.environ.get("ONEKHUSA_SANDBOX_OWNER_SECRET")
+    if not SANDBOX_DATABASE_URL or not owner_secret:
+        return "", 503
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return "", 400
+    try:
+        reference = redeem_whatsapp_link(
+            SANDBOX_DATABASE_URL, data.get("code"), data.get("identity"), owner_secret,
+        )
+    except ValueError:
+        return "", 400
+    except (sqlite3.Error, LedgerUnavailable):
+        return "", 503
+    if reference is None:
+        return "", 404, {"Cache-Control": "no-store"}
+    return jsonify(reference=reference, sandbox=True), 200, {"Cache-Control": "no-store"}
