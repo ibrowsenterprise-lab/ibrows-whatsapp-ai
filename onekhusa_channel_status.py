@@ -6,6 +6,8 @@ import secrets
 import requests
 
 STATUS_URL = "https://ibrows-onekhusa-sandbox.onrender.com/sandbox/customer-payment-status"
+LINK_URL = "https://ibrows-onekhusa-sandbox.onrender.com/sandbox/whatsapp-link"
+LINK_COMMAND = re.compile(r"sandbox link ([A-Za-z0-9_-]{32})", re.IGNORECASE)
 WEBSITE_OWNER_SESSION_KEY = "onekhusa_sandbox_checkout_owner"
 STATUS_MESSAGES = {
     "pending": "Your sandbox payment is pending.",
@@ -62,7 +64,11 @@ def lookup_sandbox_status(reference, channel, identity):
 
 def sandbox_whatsapp_status_reply(customer_number, message):
     """Use the sender extracted from the signed Meta webhook, never message text."""
-    command = re.fullmatch(r"sandbox payment status ([A-Za-z0-9]{5,25})", " ".join(message.split()), re.IGNORECASE)
+    normalized = " ".join(message.split())
+    link = LINK_COMMAND.fullmatch(normalized)
+    if link and sandbox_status_enabled():
+        return redeem_sandbox_whatsapp_link(customer_number, link.group(1))
+    command = re.fullmatch(r"sandbox payment status ([A-Za-z0-9]{5,25})", normalized, re.IGNORECASE)
     if not command or not sandbox_status_enabled():
         return None
     reference = command.group(1).upper()
@@ -93,3 +99,29 @@ def register_sandbox_website_status(app):
         if status is None:
             return "", 404, headers
         return jsonify(reference=reference, status=status, sandbox=True), 200, headers
+
+
+def sandbox_whatsapp_history_text(message):
+    return "Sandbox WhatsApp link requested" if LINK_COMMAND.fullmatch(" ".join(message.split())) else message
+
+
+def redeem_sandbox_whatsapp_link(verified_sender, code):
+    token = os.environ.get("ONEKHUSA_SANDBOX_CHANNEL_STATUS_TOKEN")
+    try:
+        response = requests.post(
+            LINK_URL,
+            headers={"Authorization": f"Bearer {token}"},
+            json={"code": code, "identity": verified_sender},
+            timeout=(3, 8),
+            allow_redirects=False,
+        )
+        if response.status_code in (400, 404):
+            return "That sandbox link code is invalid or expired. Request a new code in your checkout."
+        if response.status_code == 200:
+            payload = response.json()
+            reference = payload.get("reference") if isinstance(payload, dict) else None
+            if isinstance(reference, str) and re.fullmatch(r"[A-Za-z0-9]{5,25}", reference):
+                return f"Sandbox order {reference} is linked. Send sandbox payment status {reference} to check it."
+    except (requests.RequestException, ValueError):
+        pass
+    return "The sandbox order could not be linked right now. Please try again."
