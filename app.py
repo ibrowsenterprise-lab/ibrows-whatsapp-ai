@@ -19821,6 +19821,18 @@ def receive_webhook():
             print("AI PAUSED FOR CUSTOMER — HUMAN TAKEOVER ACTIVE", flush=True)
             return "EVENT_RECEIVED", 200
 
+        if message_type == "text":
+            from onekhusa_channel_status import sandbox_whatsapp_status_reply
+
+            sandbox_reply = sandbox_whatsapp_status_reply(customer_number, customer_message)
+            if sandbox_reply is not None:
+                save_message(customer_number, "user", customer_message)
+                save_message(customer_number, "assistant", sandbox_reply)
+                store_pending_reply(message_id, sandbox_reply)
+                sent = send_whatsapp_message(customer_number, sandbox_reply)
+                finish_whatsapp_message(message_id, sent)
+                return "EVENT_RECEIVED", 200
+
         # A paid one-off eligibility customer can request an intake without
         # involving OpenAI. The official verified ledger is the only payment
         # source. The command must never auto-mark work completed or charge.
@@ -36086,6 +36098,9 @@ app.register_blueprint(create_agro_marketplace_blueprint(
     get_db, admin_required, get_csrf_token, validate_csrf,
     _v43_rate_limit, _v43_trusted_client_ip, _service_reference_for_id,
     _send_website_service_request_alert))
+
+from onekhusa_channel_status import register_sandbox_website_status
+register_sandbox_website_status(app)
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0",port=int(os.environ.get("PORT",10000)))
