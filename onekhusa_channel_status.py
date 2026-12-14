@@ -11,6 +11,7 @@ LINK_COMMAND = re.compile(r"sandbox link ([A-Za-z0-9_-]{32})", re.IGNORECASE)
 WEBSITE_OWNER_SESSION_KEY = "onekhusa_sandbox_checkout_owner"
 STATUS_MESSAGES = {
     "pending": "Your sandbox payment is pending.",
+    "expired": "Your sandbox payment number expired. Contact IBROWS to check the order before paying.",
     "paid": "Your sandbox payment was received.",
     "reversed": "Your sandbox payment was reversed.",
 }
