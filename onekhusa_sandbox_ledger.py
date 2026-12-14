@@ -1,4 +1,6 @@
 """Reconcile signed OneKhusa events against pre-registered sandbox orders."""
+import hashlib
+import hmac
 import json
 import re
 import sqlite3
@@ -12,6 +14,12 @@ CREATE TABLE IF NOT EXISTS sandbox_orders (
     amount_minor BIGINT NOT NULL CHECK (amount_minor > 0),
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'reversed')),
     provider_reference TEXT UNIQUE
+);
+CREATE TABLE IF NOT EXISTS sandbox_order_access (
+    order_reference TEXT NOT NULL REFERENCES sandbox_orders(reference),
+    channel TEXT NOT NULL CHECK (channel IN ('website', 'whatsapp')),
+    owner_digest TEXT NOT NULL,
+    PRIMARY KEY (order_reference, channel)
 );
 CREATE TABLE IF NOT EXISTS sandbox_payment_events (
     provider_reference TEXT NOT NULL,
@@ -61,6 +69,48 @@ def get_order_status(location, reference):
     with ledger_connection(location) as execute:
         result = execute(
             "SELECT status FROM sandbox_orders WHERE reference = ?", (reference,),
+        ).fetchone()
+        return result[0] if result else None
+
+
+def owner_digest(channel, identity, secret):
+    """Derive a claim from an identity already authenticated by its backend."""
+    if not isinstance(identity, str):
+        raise ValueError("Invalid sandbox owner")
+    if channel == "whatsapp":
+        identity = identity.removeprefix("+")
+        if not re.fullmatch(r"[1-9][0-9]{7,14}", identity):
+            raise ValueError("Invalid WhatsApp sender")
+    elif channel != "website" or not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", identity):
+        raise ValueError("Invalid website session owner")
+    return hmac.new(secret.encode(), f"{channel}:{identity}".encode(), hashlib.sha256).hexdigest()
+
+
+def bind_order_owner(location, reference, channel, identity, secret):
+    """Bind an authenticated sandbox owner at order creation, with no reassignment."""
+    digest = owner_digest(channel, identity, secret)
+    with ledger_connection(location) as execute:
+        execute(
+            "INSERT INTO sandbox_order_access(order_reference, channel, owner_digest) VALUES (?, ?, ?) "
+            "ON CONFLICT (order_reference, channel) DO NOTHING",
+            (reference, channel, digest),
+        )
+        binding = execute(
+            "SELECT owner_digest FROM sandbox_order_access WHERE order_reference = ? AND channel = ?",
+            (reference, channel),
+        ).fetchone()
+        if binding is None or not hmac.compare_digest(binding[0], digest):
+            raise ValueError("Sandbox order already bound to another owner")
+
+
+def get_owned_order_status(location, reference, channel, identity, secret):
+    digest = owner_digest(channel, identity, secret)
+    with ledger_connection(location) as execute:
+        result = execute(
+            "SELECT orders.status FROM sandbox_orders AS orders "
+            "JOIN sandbox_order_access AS access ON access.order_reference = orders.reference "
+            "WHERE orders.reference = ? AND access.channel = ? AND access.owner_digest = ?",
+            (reference, channel, digest),
         ).fetchone()
         return result[0] if result else None
 
