@@ -115,20 +115,43 @@ def get_owned_order_status(location, reference, channel, identity, secret):
         return result[0] if result else None
 
 
-def register_order(db_path, reference, tan, amount_minor):
+def register_order(db_path, reference, tan, amount_minor, *, owners=None, owner_secret=None):
     """Register one MWK payment attempt after OneKhusa issues its TAN."""
-    if not re.fullmatch(r"[A-Za-z0-9]{5,25}", reference):
+    if not isinstance(reference, str) or not re.fullmatch(r"[A-Za-z0-9]{5,25}", reference):
         raise ValueError("Invalid IBROWS reference")
-    if not re.fullmatch(r"1[0-9]+", tan):
+    if not isinstance(tan, str) or not re.fullmatch(r"1[0-9]+", tan):
         raise ValueError("Invalid OneKhusa TAN")
     if type(amount_minor) is not int or not 0 < amount_minor < 10**15:
         raise ValueError("Invalid amount in tambala")
+    if owners and not owner_secret:
+        raise ValueError("Missing sandbox ownership secret")
+    bindings = {channel: owner_digest(channel, identity, owner_secret)
+                for channel, identity in (owners or {}).items()}
     initialize_ledger(db_path)
     with ledger_connection(db_path) as execute:
-        execute(
-            "INSERT INTO sandbox_orders(reference, tan, amount_minor) VALUES (?, ?, ?)",
+        created = execute(
+            "INSERT INTO sandbox_orders(reference, tan, amount_minor) VALUES (?, ?, ?) "
+            "ON CONFLICT DO NOTHING",
             (reference, tan, amount_minor),
-        )
+        ).rowcount == 1
+        if not created:
+            existing = execute(
+                "SELECT tan, amount_minor FROM sandbox_orders WHERE reference = ?", (reference,),
+            ).fetchone()
+            existing_bindings = dict(execute(
+                "SELECT channel, owner_digest FROM sandbox_order_access WHERE order_reference = ?",
+                (reference,),
+            ).fetchall())
+            if existing != (tan, amount_minor) or existing_bindings != bindings:
+                return "conflict"
+            return "existing"
+
+        for channel, digest in bindings.items():
+            execute(
+                "INSERT INTO sandbox_order_access(order_reference, channel, owner_digest) VALUES (?, ?, ?)",
+                (reference, channel, digest),
+            )
+        return "created"
 
 
 def reconcile(db_path, event, raw_body):
