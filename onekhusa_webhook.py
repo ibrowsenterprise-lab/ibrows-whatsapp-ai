@@ -10,14 +10,24 @@ import hashlib
 import hmac
 import os
 import re
+import secrets
 import sqlite3
 
 from onekhusa_sandbox_ledger import LedgerUnavailable, get_order_status, get_owned_order_status, initialize_ledger, reconcile, register_order
 
-from flask import Flask, jsonify, make_response, render_template, request
+from flask import Flask, jsonify, make_response, render_template, request, redirect, session, url_for
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
+app.config.update(
+    MAX_CONTENT_LENGTH=64 * 1024,
+    SESSION_COOKIE_NAME="ibrows_onekhusa_sandbox",
+    SESSION_COOKIE_SECURE=True,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+)
+app.secret_key = os.environ.get("ONEKHUSA_SANDBOX_CHECKOUT_SESSION_SECRET")
+CHECKOUT_REFERENCE_KEY = "onekhusa_sandbox_checkout_reference"
+CV_CHECKOUT_AMOUNT_MINOR = 500000
 EVENT_SECRETS = {
     "payrequest.success": "ONEKHUSA_SUCCESS_WEBHOOK_SECRET",
     "payrequest.reversed": "ONEKHUSA_REVERSED_WEBHOOK_SECRET",
@@ -177,8 +187,20 @@ def sandbox_register_order():
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or data.get("currency") != "MWK":
         return "", 400
-    owners = data.get("owners")
-    if not isinstance(owners, dict) or not owners or not owners.keys() <= {"website", "whatsapp"}:
+    owners = data.get("owners", {})
+    reference = data.get("reference")
+    if not isinstance(owners, dict) or not owners.keys() <= {"website", "whatsapp"}:
+        return "", 400
+    website_checkout = data.get("websiteCheckout", False)
+    if type(website_checkout) is not bool:
+        return "", 400
+    if website_checkout:
+        if ("website" in owners or not isinstance(reference, str)
+                or not re.fullmatch(r"CV[A-F0-9]{22}", reference)
+                or data.get("amountMinor") != CV_CHECKOUT_AMOUNT_MINOR):
+            return "", 400
+        owners = {**owners, "website": checkout_website_owner(reference, owner_secret)}
+    if not owners:
         return "", 400
 
     try:
@@ -195,3 +217,44 @@ def sandbox_register_order():
     response = jsonify(reference=data["reference"], registration=outcome, sandbox=True)
     response.headers["Cache-Control"] = "no-store"
     return response, 201 if outcome == "created" else 200
+
+
+def checkout_website_owner(reference, secret):
+    """Identify the same sandbox checkout in the signed session and registration."""
+    return hmac.new(secret.encode(), f"checkout-owner:{reference}".encode(),
+                    hashlib.sha256).hexdigest()
+
+
+@app.route("/sandbox/checkout", methods=["GET", "POST"])
+def sandbox_checkout():
+    owner_secret = os.environ.get("ONEKHUSA_SANDBOX_OWNER_SECRET")
+    if not SANDBOX_DATABASE_URL or not owner_secret or not app.secret_key:
+        return "Sandbox checkout unavailable.", 503
+
+    reference = session.get(CHECKOUT_REFERENCE_KEY)
+    if request.method == "POST":
+        expected = session.get("onekhusa_sandbox_checkout_csrf", "")
+        supplied = request.form.get("csrf", "")
+        if not expected or not hmac.compare_digest(expected.encode(), supplied.encode()):
+            return "", 403
+        if reference is None:
+            session[CHECKOUT_REFERENCE_KEY] = f"CV{secrets.token_hex(11).upper()}"
+        return redirect(url_for("sandbox_checkout"), code=303)
+
+    csrf = session.get("onekhusa_sandbox_checkout_csrf")
+    if csrf is None:
+        csrf = secrets.token_urlsafe(24)
+        session["onekhusa_sandbox_checkout_csrf"] = csrf
+    status = None
+    if reference is not None:
+        try:
+            status = get_owned_order_status(SANDBOX_DATABASE_URL, reference, "website",
+                                            checkout_website_owner(reference, owner_secret),
+                                            owner_secret)
+        except (sqlite3.Error, LedgerUnavailable):
+            return "Sandbox checkout unavailable.", 503
+    response = make_response(render_template(
+        "onekhusa_checkout.html", reference=reference, status=status, csrf=csrf,
+    ))
+    response.headers["Cache-Control"] = "no-store"
+    return response
