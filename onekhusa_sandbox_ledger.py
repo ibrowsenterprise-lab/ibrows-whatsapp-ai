@@ -29,6 +29,10 @@ CREATE TABLE IF NOT EXISTS sandbox_whatsapp_links (
     expires_at BIGINT NOT NULL,
     redeemed_owner TEXT
 );
+CREATE TABLE IF NOT EXISTS sandbox_order_expiries (
+    order_reference TEXT PRIMARY KEY REFERENCES sandbox_orders(reference),
+    expires_at BIGINT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sandbox_payment_events (
     provider_reference TEXT NOT NULL,
     event TEXT NOT NULL,
@@ -73,12 +77,23 @@ def initialize_ledger(location):
                 execute(statement)
 
 
+def presented_payment_status(result):
+    if result is None:
+        return None
+    status, expires_at = result
+    if status == "pending" and expires_at is not None and expires_at <= time.time():
+        return "expired"
+    return status
+
+
 def get_order_status(location, reference):
     with ledger_connection(location) as execute:
         result = execute(
-            "SELECT status FROM sandbox_orders WHERE reference = ?", (reference,),
+            "SELECT orders.status, expiry.expires_at FROM sandbox_orders AS orders "
+            "LEFT JOIN sandbox_order_expiries AS expiry ON expiry.order_reference = orders.reference "
+            "WHERE orders.reference = ?", (reference,),
         ).fetchone()
-        return result[0] if result else None
+        return presented_payment_status(result)
 
 
 def owner_digest(channel, identity, secret):
@@ -115,15 +130,16 @@ def get_owned_order_status(location, reference, channel, identity, secret):
     digest = owner_digest(channel, identity, secret)
     with ledger_connection(location) as execute:
         result = execute(
-            "SELECT orders.status FROM sandbox_orders AS orders "
+            "SELECT orders.status, expiry.expires_at FROM sandbox_orders AS orders "
+            "LEFT JOIN sandbox_order_expiries AS expiry ON expiry.order_reference = orders.reference "
             "JOIN sandbox_order_access AS access ON access.order_reference = orders.reference "
             "WHERE orders.reference = ? AND access.channel = ? AND access.owner_digest = ?",
             (reference, channel, digest),
         ).fetchone()
-        return result[0] if result else None
+        return presented_payment_status(result)
 
 
-def register_order(db_path, reference, tan, amount_minor, *, owners=None, owner_secret=None):
+def register_order(db_path, reference, tan, amount_minor, *, owners=None, owner_secret=None, expires_at=None):
     """Register one MWK payment attempt after OneKhusa issues its TAN."""
     if not isinstance(reference, str) or not re.fullmatch(r"[A-Za-z0-9]{5,25}", reference):
         raise ValueError("Invalid IBROWS reference")
@@ -131,6 +147,8 @@ def register_order(db_path, reference, tan, amount_minor, *, owners=None, owner_
         raise ValueError("Invalid OneKhusa TAN")
     if type(amount_minor) is not int or not 0 < amount_minor < 10**15:
         raise ValueError("Invalid amount in tambala")
+    if expires_at is not None and (type(expires_at) is not int or not 0 < expires_at <= 253402300799):
+        raise ValueError("Invalid sandbox expiry timestamp")
     if owners and not owner_secret:
         raise ValueError("Missing sandbox ownership secret")
     bindings = {channel: owner_digest(channel, identity, owner_secret)
@@ -144,16 +162,21 @@ def register_order(db_path, reference, tan, amount_minor, *, owners=None, owner_
         ).rowcount == 1
         if not created:
             existing = execute(
-                "SELECT tan, amount_minor FROM sandbox_orders WHERE reference = ?", (reference,),
+                "SELECT orders.tan, orders.amount_minor, expiry.expires_at FROM sandbox_orders AS orders "
+                "LEFT JOIN sandbox_order_expiries AS expiry ON expiry.order_reference = orders.reference "
+                "WHERE orders.reference = ?", (reference,),
             ).fetchone()
             existing_bindings = dict(execute(
                 "SELECT channel, owner_digest FROM sandbox_order_access WHERE order_reference = ?",
                 (reference,),
             ).fetchall())
-            if existing != (tan, amount_minor) or existing_bindings != bindings:
+            if existing != (tan, amount_minor, expires_at) or existing_bindings != bindings:
                 return "conflict"
             return "existing"
 
+        if expires_at is not None:
+            execute("INSERT INTO sandbox_order_expiries(order_reference, expires_at) VALUES (?, ?)",
+                    (reference, expires_at))
         for channel, digest in bindings.items():
             execute(
                 "INSERT INTO sandbox_order_access(order_reference, channel, owner_digest) VALUES (?, ?, ?)",
