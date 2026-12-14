@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>IBROWS · Sandbox checkout</title>
+  <style>
+    :root { background:#eef4f0; color:#142826; font:16px/1.55 system-ui,sans-serif; }
+    * { box-sizing:border-box; }
+    body { margin:0; }
+    main { width:min(600px,100% - 32px); margin:8vh auto; background:white; border:1px solid #cbdad2; border-radius:20px; padding:clamp(20px,5vw,42px); }
+    .brand { color:#235748; font-weight:750; }
+    h1 { font-size:clamp(1.7rem,5vw,2.5rem); line-height:1.12; margin:.6em 0 .3em; }
+    dl { display:grid; grid-template-columns:auto 1fr; gap:8px 16px; border-top:1px solid #cbdad2; padding-top:16px; }
+    dd { margin:0; overflow-wrap:anywhere; font-weight:650; }
+    button,a { display:inline-block; border:0; border-radius:8px; background:#20574a; color:#fff; padding:11px 16px; font:inherit; cursor:pointer; }
+    a { text-decoration:none; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="brand">IBROWS Enterprise · Sandbox</p>
+    <h1>CV and cover letter</h1>
+    {% if reference %}
+    <dl>
+      <dt>Order</dt><dd id="order-reference">{{ reference }}</dd>
+      <dt>Amount</dt><dd>MWK 5,000</dd>
+      <dt>Payment</dt><dd id="payment-status">{{ status|capitalize if status else "Awaiting test payment setup" }}</dd>
+    </dl>
+    {% if not status %}<p>Give this order reference to the sandbox operator to set up a test payment.</p>{% endif %}
+    <a href="{{ url_for('sandbox_checkout') }}">Refresh payment status</a>
+    {% else %}
+    <p>MWK 5,000 · Simulated payment only</p>
+    <form method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit">Start test order</button>
+    </form>
+    {% endif %}
+  </main>
+</body>
+</html>
