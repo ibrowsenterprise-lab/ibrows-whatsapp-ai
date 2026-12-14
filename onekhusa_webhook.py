@@ -1,0 +1,49 @@
+"""Sandbox-only collector for verifying OneKhusa Request to Pay callbacks.
+
+Run with gunicorn onekhusa_webhook:app. Configure the sandbox merchant number
+and both event-specific webhook secrets as environment variables. This receiver
+records verification in application logs without updating customer orders.
+"""
+import hashlib
+import hmac
+import os
+import re
+
+from flask import Flask, request
+
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
+EVENT_SECRETS = {
+    "payrequest.success": "ONEKHUSA_SUCCESS_WEBHOOK_SECRET",
+    "payrequest.reversed": "ONEKHUSA_REVERSED_WEBHOOK_SECRET",
+}
+
+
+@app.post("/webhooks/onekhusa")
+def receive_onekhusa_webhook():
+    event = request.headers.get("X-OneKhusa-Webhook-Event")
+    secret_name = EVENT_SECRETS.get(event)
+    if not secret_name:
+        return "", 400
+
+    merchant = os.environ.get("ONEKHUSA_MERCHANT_ACCOUNT_NUMBER")
+    secret = os.environ.get(secret_name)
+    if not merchant or not secret:
+        return "", 503
+    if request.headers.get("X-OneKhusa-Merchant-Account-Number") != merchant:
+        return "", 401
+
+    signature = request.headers.get("X-OneKhusa-Webhook-Signature", "")
+    if not re.fullmatch(r"[0-9a-fA-F]{128}", signature):
+        return "", 401
+    body = request.get_data()
+    expected = hmac.new(secret.encode("utf-8"), body, hashlib.sha512).hexdigest()
+    if not hmac.compare_digest(expected, signature.lower()):
+        return "", 401
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or not payload:
+        return "", 400
+
+    app.logger.warning("Verified OneKhusa sandbox callback: %s", event)
+    return "", 204
