@@ -12,7 +12,7 @@ import os
 import re
 import sqlite3
 
-from onekhusa_sandbox_ledger import LedgerUnavailable, get_order_status, initialize_ledger, reconcile
+from onekhusa_sandbox_ledger import LedgerUnavailable, get_order_status, get_owned_order_status, initialize_ledger, reconcile
 
 from flask import Flask, jsonify, request
 
@@ -78,25 +78,26 @@ def receive_onekhusa_webhook():
     return "", 204
 
 
-@app.get("/sandbox/payment-status/<reference>")
-def sandbox_payment_status(reference):
-    """Read a sandbox status for a trusted website or WhatsApp backend."""
-    configured_token = os.environ.get("ONEKHUSA_SANDBOX_STATUS_TOKEN")
-    if not configured_token:
-        return "", 503
-
+def sandbox_status_token():
+    token = os.environ.get("ONEKHUSA_SANDBOX_STATUS_TOKEN")
+    if not token:
+        return None, ("", 503)
     supplied = request.headers.get("Authorization", "")
-    expected = f"Bearer {configured_token}"
-    if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
-        return "", 401, {"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"}
+    if not hmac.compare_digest(supplied.encode("utf-8"), f"Bearer {token}".encode("utf-8")):
+        return None, ("", 401, {"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"})
+    return token, None
 
-    if not re.fullmatch(r"[A-Za-z0-9]{5,25}", reference):
+
+def sandbox_status_response(reference, lookup, *lookup_args):
+    if not isinstance(reference, str) or not re.fullmatch(r"[A-Za-z0-9]{5,25}", reference):
         return "", 400
     ledger_path = SANDBOX_DATABASE_URL or os.environ.get("ONEKHUSA_SANDBOX_LEDGER_PATH")
     if not ledger_path:
         return "", 503
     try:
-        status = get_order_status(ledger_path, reference)
+        status = lookup(ledger_path, reference, *lookup_args)
+    except ValueError:
+        return "", 400
     except (sqlite3.Error, LedgerUnavailable):
         app.logger.error("OneKhusa sandbox status ledger unavailable")
         return "", 503
@@ -106,3 +107,28 @@ def sandbox_payment_status(reference):
     response = jsonify(reference=reference, status=status, sandbox=True)
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.get("/sandbox/payment-status/<reference>")
+def sandbox_payment_status(reference):
+    """Read status for authorized sandbox diagnostics."""
+    _, error = sandbox_status_token()
+    if error:
+        return error
+    return sandbox_status_response(reference, get_order_status)
+
+
+@app.post("/sandbox/customer-payment-status")
+def sandbox_customer_payment_status():
+    """Accept only identities asserted by a trusted, authenticated backend."""
+    _, error = sandbox_status_token()
+    if error:
+        return error
+    owner_secret = os.environ.get("ONEKHUSA_SANDBOX_OWNER_SECRET")
+    if not owner_secret:
+        return "", 503
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or data.get("channel") not in ("website", "whatsapp"):
+        return "", 400
+    return sandbox_status_response(data.get("reference"), get_owned_order_status,
+                                   data["channel"], data.get("identity"), owner_secret)
