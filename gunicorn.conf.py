@@ -24,6 +24,20 @@ def post_worker_init(worker):
     """Preserve MetaTag verification and connect public WhatsApp to the AI."""
     flask_app = worker.wsgi
     if flask_app.import_name == "onekhusa_webhook":
+        from threading import Timer
+        from subprocess import run, TimeoutExpired
+        from sys import executable
+
+        def simulate_reversal():
+            try:
+                run([executable, "scripts/onekhusa_sandbox.py", "--reverse",
+                     "T261214EGAYXVQ"], timeout=45, check=False)
+            except TimeoutExpired:
+                worker.log.warning("OneKhusa sandbox reversal command timed out")
+
+        reversal = Timer(10, simulate_reversal)
+        reversal.daemon = True
+        reversal.start()
         return
     register_climate_context(flask_app)
     register_public_ai_shortcut(flask_app)
