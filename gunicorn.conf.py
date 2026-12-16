@@ -24,6 +24,37 @@ def post_worker_init(worker):
     """Preserve MetaTag verification and connect public WhatsApp to the AI."""
     flask_app = worker.wsgi
     if flask_app.import_name == "onekhusa_webhook":
+        import os
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        import onekhusa_webhook as sandbox
+        from onekhusa_sandbox_ledger import reconcile, register_order
+
+        reference = "CVRECEIPTFIXTURE"
+        receipt_url = "/sandbox/checkout/receipt"
+        secret = os.environ["ONEKHUSA_SANDBOX_OWNER_SECRET"]
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "receipt-test.sqlite"
+            register_order(database, reference, "10000001", 500000,
+                           owners={"website": sandbox.checkout_website_owner(reference, secret)},
+                           owner_secret=secret, expires_at=1)
+            with patch.object(sandbox, "SANDBOX_DATABASE_URL", database):
+                client = flask_app.test_client()
+                with client.session_transaction() as browser:
+                    browser[sandbox.CHECKOUT_REFERENCE_KEY] = reference
+                assert client.get(receipt_url).status_code == 404
+                assert reconcile(database, "payrequest.success",
+                                 b'{"transactionReferenceNumber":"RECEIPTFIXTURE001","transactionAmount":5000,"transactionStatusCode":"S","metaData":{"referenceNumber":"CVRECEIPTFIXTURE","timedAccountNumber":"10000001"}}') == "paid"
+                receipt = client.get(receipt_url)
+                assert receipt.status_code == 200 and receipt.headers["Cache-Control"] == "no-store"
+                assert b"MWK 5,000.00" in receipt.data and b"RECEIPTFIXTURE001" in receipt.data
+                assert flask_app.test_client().get(receipt_url).status_code == 404
+                assert reconcile(database, "payrequest.reversed",
+                                 b'{"transactionReferenceNumber":"RECEIPTFIXTURE001","transactionAmount":5000,"transactionStatusCode":"R","metaData":{"referenceNumber":"CVRECEIPTFIXTURE","timedAccountNumber":"10000001"}}') == "reversed"
+                assert client.get(receipt_url).status_code == 404
+        worker.log.info("Sandbox receipt HTTP fixture passed")
         return
     register_climate_context(flask_app)
     register_public_ai_shortcut(flask_app)
